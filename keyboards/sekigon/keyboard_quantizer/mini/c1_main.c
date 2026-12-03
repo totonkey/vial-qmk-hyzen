@@ -4,6 +4,7 @@
 #include "c1.h"
 #include "ch.h"
 #include "hal.h"
+#include "hardware/sync.h"
 
 // 1ms repeat timer for USB frame
 extern void pio_usb_host_frame(void);
@@ -40,28 +41,39 @@ static void __no_inline_not_in_flash_func(timer_cb)(virtual_timer_t *_vt, void *
 }
 
 void c1_before_flash_operation(void) {
+    __dmb();
     c1_stop_flag = true;
+    __dmb();
     while (c1_stop_flag) {
         continue;
     }
+    __dmb();
 }
 
 void c1_after_flash_operation(void) {
+    __dmb();
     c1_restart_flag = true;
+    __dmb();
     while (c1_restart_flag) {
         continue;
     }
+    __dmb();
 }
 
 static void __no_inline_not_in_flash_func(c1_trap_for_flash_operation)(void) {
     if (c1_stop_flag) {
         chVTReset(&vt);
+        uint32_t interrupts = save_and_disable_interrupts();
+        __dmb();
         c1_stop_flag = false;
         while (!c1_restart_flag) {
             continue;
         }
-        c1_restart_flag = false;
+        __dmb();
+        restore_interrupts(interrupts);
         chVTSetContinuous(&vt, TIME_MS2I(1), timer_cb, NULL);
+        __dmb();
+        c1_restart_flag = false;
     }
 }
 
